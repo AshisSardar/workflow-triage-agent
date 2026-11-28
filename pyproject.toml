@@ -1,0 +1,52 @@
+[project]
+name = "workflow-triage-agent"
+version = "0.1.0"
+description = "LangGraph agent that triages work items, with human approval for low-confidence cases and a PostgreSQL audit trail."
+readme = "README.md"
+authors = [
+    { name = "AshisSardar", email = "123493707+AshisSardar@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "langchain>=1.5.2",
+    "langchain-anthropic>=1.7.13",
+    "langchain-google-genai>=4.5.3",
+    "langchain-groq>=1.2.1",
+    "langchain-openai>=1.8.5",
+    "langgraph>=1.2.24",
+    "langgraph-checkpoint-postgres>=3.2.1",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+    "python-dotenv>=1.2.4",
+    "streamlit>=1.67.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+docs = [
+    "playwright>=1.65.2",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "triage"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live: makes a real network call to the configured LLM provider (skipped if no API key)",
+    "db: needs PostgreSQL at TEST_DATABASE_URL (skipped if not set)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]

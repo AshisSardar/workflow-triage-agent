@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    name: ruff + pytest (mocked LLM, real PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      # Same two-role layout as local dev; bootstrap creates the roles and both databases.
+      ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      DATABASE_URL: postgresql://triage_app:ci-app@localhost:5432/triage
+      MIGRATION_DATABASE_URL: postgresql://triage_owner:ci-owner@localhost:5432/triage
+      TEST_DATABASE_URL: postgresql://triage_app:ci-app@localhost:5432/triage_test
+      TEST_MIGRATION_DATABASE_URL: postgresql://triage_owner:ci-owner@localhost:5432/triage_test
+      # No API key: every LLM call in the suite uses tests/fakes.py; the one live test skips.
+      LLM_PROVIDER: groq
+      LOG_FORMAT: text
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - name: Install uv
+        run: pip install uv==0.13.10
+      - name: Sync dependencies
+        run: python -m uv sync --frozen
+      - name: Lint
+        run: python -m uv run ruff check .
+      - name: Bootstrap roles and databases
+        run: python -m uv run python -m triage.db.bootstrap
+      - name: Test
+        run: python -m uv run pytest -ra
+
+  docker:
+    name: docker compose smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start (waits for healthchecks)
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: UI health endpoint
+        run: test "$(curl -fsS http://localhost:8501/_stcore/health)" = "ok"
+      - name: Schema migrated and sample data loaded
+        run: |
+          n=$(docker compose exec -T db psql -U postgres -d triage -tAc "SELECT count(*) FROM triage.work_items")
+          echo "work_items: $n"
+          test "$n" -ge 160
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
